@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>APK Share Server</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 2em; background: #f6f8fa;}
+    .muted { color: #888;}
+    table { border-collapse: collapse; width: 100%; margin-top: 1em;}
+    th, td { border: 1px solid #ccc; padding: 0.5em;}
+    th { background: #f0f0f0;}
+    #uploadStatus { margin-top: 1em; }
+    #ips { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>APK Share Server</h1>
+  <div>
+    <strong>Địa chỉ IP truy cập:</strong>
+    <div id="ips" class="muted">Đang lấy...</div>
+  </div>
+  <hr>
+  <form id="uploadForm">
+    <label>
+      Chọn file APK:
+      <input type="file" id="apkFile" accept=".apk" />
+    </label>
+    <button type="submit">Upload</button>
+    <div id="uploadStatus" class="muted"></div>
+  </form>
+  <hr>
+  <div>
+    <strong>Danh sách file:</strong>
+    <div id="filesArea"></div>
+  </div>
+<script>
+async function fetchIPs() {
+  const area = document.getElementById('ips');
+  area.textContent = 'Đang lấy...';
+  try {
+    const r = await fetch('/my-ip');
+    const j = await r.json();
+    if (!j.ok || !j.ips) return area.textContent = 'Không lấy được IP.';
+    if (j.ips.length === 0) {
+      area.textContent = 'Không tìm thấy IP khả dụng.';
+    } else {
+      area.textContent = j.ips.map(ip => ip.ip + ' (' + ip.iface + ')').join('\n');
+    }
+  } catch (e) {
+    area.textContent = 'Không thể lấy IP: ' + e.message;
+  }
+}
+
+
+async function loadFiles() {
+  const area = document.getElementById('filesArea');
+  area.textContent = 'Đang tải...';
+  try {
+    const r = await fetch('/files');
+    const j = await r.json();
+    if (!j.ok) return area.textContent = 'Không lấy được danh sách.';
+    if (!j.files || j.files.length === 0)
+      return area.innerHTML = '<div class="muted">Chưa có file nào.</div>';
+    const rows = j.files.map(f => `
+    <tr>
+    <td><a href="${f.url}" download>${f.name}</a></td>
+    <td class="muted">${(f.size/1024/1024).toFixed(2)} MB</td>
+    <td><a href="${f.url}">Tải</a></td>
+    </tr>
+    `).join('');
+    area.innerHTML = `<table><thead><tr><th>Tên</th><th>Kích thước</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+  } catch (e) {
+    area.textContent = 'Lỗi tải danh sách: ' + e.message;
+  }
+}
+
+
+document.getElementById('uploadForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = document.getElementById('apkFile').files[0];
+  const status = document.getElementById('uploadStatus');
+  if (!f) return status.textContent = 'Chưa chọn file.';
+  if (!f.name.toLowerCase().endsWith('.apk')) return status.textContent = 'Chỉ chấp nhận .apk';
+  status.textContent = 'Đang upload...';
+  const fd = new FormData();
+  fd.append('apk', f);
+  try {
+    const r = await fetch('/upload', { method: 'POST', body: fd });
+    const j = await r.json();
+    if (j.ok) {
+      status.textContent = 'Upload thành công: ' + j.filename;
+      await loadFiles();
+    } else {
+      status.textContent = 'Upload thất bại: ' + (j.message || 'unknown');
+    }
+  } catch (err) {
+    status.textContent = 'Lỗi upload: ' + err.message;
+  }
+});
+
+
+// init
+fetchIPs();
+loadFiles();
+// refresh file list every 15s
+setInterval(loadFiles, 15000);
+</script>
+</body>
+</html>
+      if (j.ok) {
+      status.textContent = 'Upload thành công: ' + j.filename;
+      await loadFiles();
+      } else {
+      status.textContent = 'Upload thất bại: ' + (j.message || 'unknown');
+      }
+      } catch (err) {
+      status.textContent = 'Lỗi upload: ' + err.message;
+      }
+      });
+
+
+      // init
+      fetchIPs();
+      loadFiles();
+      // refresh file list every 15s
+      setInterval(loadFiles, 15000);
+    </script>
+  </body>
+</html>
