@@ -1,129 +1,460 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="vi">
-<head>
-  <meta charset="utf-8">
-  <title>APK Share Server</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>
-    body { font-family: system-ui, sans-serif; padding: 2em; background: #f6f8fa;}
-    .muted { color: #888;}
-    table { border-collapse: collapse; width: 100%; margin-top: 1em;}
-    th, td { border: 1px solid #ccc; padding: 0.5em;}
-    th { background: #f0f0f0;}
-    #uploadStatus { margin-top: 1em; }
-    #ips { white-space: pre-wrap; }
-  </style>
-</head>
-<body>
-  <h1>APK Share Server</h1>
-  <div>
-    <strong>Địa chỉ IP truy cập:</strong>
-    <div id="ips" class="muted">Đang lấy...</div>
-  </div>
-  <hr>
-  <form id="uploadForm">
-    <label>
-      Chọn file APK:
-      <input type="file" id="apkFile" accept=".apk" />
-    </label>
-    <button type="submit">Upload</button>
-    <div id="uploadStatus" class="muted"></div>
-  </form>
-  <hr>
-  <div>
-    <strong>Danh sách file:</strong>
-    <div id="filesArea"></div>
-  </div>
-<script>
-async function fetchIPs() {
-  const area = document.getElementById('ips');
-  area.textContent = 'Đang lấy...';
-  try {
-    const r = await fetch('/my-ip');
-    const j = await r.json();
-    if (!j.ok || !j.ips) return area.textContent = 'Không lấy được IP.';
-    if (j.ips.length === 0) {
-      area.textContent = 'Không tìm thấy IP khả dụng.';
-    } else {
-      area.textContent = j.ips.map(ip => ip.ip + ' (' + ip.iface + ')').join('\n');
-    }
-  } catch (e) {
-    area.textContent = 'Không thể lấy IP: ' + e.message;
-  }
-}
-
-
-async function loadFiles() {
-  const area = document.getElementById('filesArea');
-  area.textContent = 'Đang tải...';
-  try {
-    const r = await fetch('/files');
-    const j = await r.json();
-    if (!j.ok) return area.textContent = 'Không lấy được danh sách.';
-    if (!j.files || j.files.length === 0)
-      return area.innerHTML = '<div class="muted">Chưa có file nào.</div>';
-    const rows = j.files.map(f => `
-    <tr>
-    <td><a href="${f.url}" download>${f.name}</a></td>
-    <td class="muted">${(f.size/1024/1024).toFixed(2)} MB</td>
-    <td><a href="${f.url}">Tải</a></td>
-    </tr>
-    `).join('');
-    area.innerHTML = `<table><thead><tr><th>Tên</th><th>Kích thước</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
-  } catch (e) {
-    area.textContent = 'Lỗi tải danh sách: ' + e.message;
-  }
-}
-
-
-document.getElementById('uploadForm').addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  const f = document.getElementById('apkFile').files[0];
-  const status = document.getElementById('uploadStatus');
-  if (!f) return status.textContent = 'Chưa chọn file.';
-  if (!f.name.toLowerCase().endsWith('.apk')) return status.textContent = 'Chỉ chấp nhận .apk';
-  status.textContent = 'Đang upload...';
-  const fd = new FormData();
-  fd.append('apk', f);
-  try {
-    const r = await fetch('/upload', { method: 'POST', body: fd });
-    const j = await r.json();
-    if (j.ok) {
-      status.textContent = 'Upload thành công: ' + j.filename;
-      await loadFiles();
-    } else {
-      status.textContent = 'Upload thất bại: ' + (j.message || 'unknown');
-    }
-  } catch (err) {
-    status.textContent = 'Lỗi upload: ' + err.message;
-  }
-});
-
-
-// init
-fetchIPs();
-loadFiles();
-// refresh file list every 15s
-setInterval(loadFiles, 15000);
-</script>
-</body>
-</html>
-      if (j.ok) {
-      status.textContent = 'Upload thành công: ' + j.filename;
-      await loadFiles();
-      } else {
-      status.textContent = 'Upload thất bại: ' + (j.message || 'unknown');
+  <head>
+    <meta charset="utf-8" />
+    <title>File Share Server</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        padding: 2em;
+        background: #f6f8fa;
+        color: #111;
+        max-width: 700px;
+        margin: 0 auto;
       }
-      } catch (err) {
-      status.textContent = 'Lỗi upload: ' + err.message;
+      .muted {
+        color: #666;
+        font-size: 0.95rem;
       }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin-top: 1em;
+        background: #fff;
+        border-radius: 8px;
+        overflow: hidden;
+        font-size: 1em;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #eee;
+        padding: 0.6em 0.8em;
+        text-align: left;
+        word-break: break-all;
+      }
+      th {
+        background: #fafafa;
+        color: #333;
+        font-weight: 600;
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      #uploadStatus {
+        margin-top: 0.8em;
+      }
+      #ips {
+        white-space: pre-wrap;
+      }
+      .progress {
+        height: 10px;
+        background: #e9eef2;
+        border-radius: 6px;
+        overflow: hidden;
+        margin-top: 6px;
+        width: 100%;
+      }
+      .progress > i {
+        display: block;
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #4caf50, #1e88e5);
+      }
+      button {
+        padding: 0.5em 0.8em;
+        border-radius: 6px;
+        border: 1px solid #ccc;
+        background: #fff;
+        cursor: pointer;
+      }
+      input[type="file"] {
+        display: block;
+        margin-top: 0.4em;
+        font-size: 1em;
+      }
+      .small {
+        font-size: 0.9rem;
+      }
+      a.download {
+        text-decoration: none;
+        color: #1a73e8;
+        word-break: break-all;
+      }
+      .center {
+        text-align: center;
+      }
+
+      /* Responsive Styling */
+      @media (max-width: 600px) {
+        body {
+          padding: 0.5em;
+        }
+        table,
+        thead,
+        tbody,
+        tr,
+        th,
+        td {
+          display: block;
+          width: 100%;
+          box-sizing: border-box;
+        }
+        thead {
+          display: none;
+        }
+        tr {
+          border: 1px solid #eee;
+          margin-bottom: 0.8em;
+          border-radius: 8px;
+          background: #fff;
+          box-shadow: 0 1px 3px #0001;
+          padding: 0.2em 0.4em;
+        }
+        td {
+          border-bottom: none;
+          padding: 0.5em 0.4em;
+          position: relative;
+        }
+        td:before {
+          content: attr(data-label);
+          font-weight: bold;
+          display: block;
+          margin-bottom: 0.2em;
+          color: #666;
+          font-size: 0.92em;
+        }
+        .progress {
+          height: 8px;
+          margin-top: 4px;
+        }
+        button,
+        input[type="file"] {
+          font-size: 1em;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>File Share Server</h1>
+
+    <div>
+      <strong>Địa chỉ IP truy cập:</strong>
+      <div id="ips" class="muted">Đang lấy...</div>
+    </div>
+
+    <hr />
+
+    <form id="uploadForm">
+      <label class="small">
+        Chọn file (hỗ trợ mọi định dạng, có thể chọn nhiều file):
+        <input type="file" id="fileInput" name="files" multiple />
+      </label>
+      <div
+        style="margin-top: 0.5em; display: flex; flex-wrap: wrap; gap: 0.5em"
+      >
+        <button
+          type="submit"
+          style="
+            background: linear-gradient(90deg, #4caf50, #1e88e5);
+            color: #fff;
+            border: none;
+            padding: 0.5em 1.2em;
+            margin-right: 8px;
+            font-weight: bold;
+            box-shadow: 0 1px 4px #0001;
+          "
+        >
+          Upload
+        </button>
+        <button
+          type="button"
+          id="clearBtn"
+          style="
+            background: #f5f5f5;
+            color: #1e88e5;
+            border: 1px solid #1e88e5;
+            padding: 0.5em 1em;
+            font-weight: bold;
+          "
+        >
+          Clear
+        </button>
+      </div>
+
+      <div id="uploadStatus" class="muted"></div>
+      <div class="progress" id="progressWrap" style="display: none">
+        <i id="progressBar"></i>
+      </div>
+    </form>
+
+    <hr />
+
+    <div>
+      <strong>Danh sách file:</strong>
+      <div id="filesArea" class="muted">Đang tải...</div>
+    </div>
+
+    <script>
+      /**
+       * Helper: escape text into a text node (avoid innerHTML when inserting user data)
+       */
+      function textNode(tag, text) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        return el;
+      }
+
+      async function fetchIPs() {
+        const area = document.getElementById("ips");
+        area.textContent = "Đang lấy...";
+
+        try {
+          const r = await fetch("/my-ip");
+          const j = await r.json();
+
+          if (!j.ok || !j.ips) {
+            area.textContent = "Không lấy được IP.";
+            return;
+          }
+
+          if (j.ips.length === 0) {
+            area.textContent = "Không tìm thấy IP khả dụng.";
+            return;
+          }
+
+          // Tách IP LAN và Loopback nếu có
+          const lines = j.ips.map((item) => `${item.ip} (${item.iface})`);
+
+          // Hướng dẫn truy cập
+          const guide = `
+📱 *Truy cập trên điện thoại (cùng WiFi):*
+➡️ Nhập vào trình duyệt: http://${j.ips[0].ip}:${location.port || "3000"}
+
+💻 *Truy cập trên máy tính khác trong LAN:*
+➡️ Mở trình duyệt và vào: http://${j.ips[0].ip}:${location.port || "3000"}
+
+🔍 *Các IP khả dụng:*
+${lines.join("\n")}
+    `.trim();
+
+          area.textContent = guide;
+        } catch (e) {
+          area.textContent = "Không thể lấy IP: " + (e.message || e);
+        }
+      }
+
+      async function loadFiles() {
+        const area = document.getElementById("filesArea");
+        area.textContent = "Đang tải...";
+        try {
+          const r = await fetch("/files");
+          const j = await r.json();
+          if (!j.ok) return (area.textContent = "Không lấy được danh sách.");
+          if (!j.files || j.files.length === 0)
+            return (area.innerHTML =
+              '<div class="muted">Chưa có file nào.</div>');
+
+          // Build table using DOM to avoid XSS
+          const table = document.createElement("table");
+          const thead = document.createElement("thead");
+          const headerRow = document.createElement("tr");
+          const headerNames = [
+            "Tên",
+            "MIME",
+            "Kích thước",
+            "Ngày sửa",
+            "Hành động",
+          ];
+          headerNames.forEach((h) => {
+            const th = document.createElement("th");
+            th.textContent = h;
+            headerRow.appendChild(th);
+          });
+          thead.appendChild(headerRow);
+          table.appendChild(thead);
+
+          const tbody = document.createElement("tbody");
+
+          j.files.forEach((f) => {
+            const tr = document.createElement("tr");
+
+            // name (link and originalname if present)
+            const tdName = document.createElement("td");
+            tdName.setAttribute("data-label", "Tên");
+            const a = document.createElement("a");
+            a.href = f.url;
+            a.className = "download";
+            a.textContent = f.name || f.originalname || "file";
+            a.setAttribute("download", "");
+            tdName.appendChild(a);
+            tr.appendChild(tdName);
+
+            // mime
+            const tdMime = document.createElement("td");
+            tdMime.setAttribute("data-label", "MIME");
+            tdMime.textContent = f.mime || f.mimetype || "-";
+            tr.appendChild(tdMime);
+
+            // size
+            const tdSize = document.createElement("td");
+            tdSize.setAttribute("data-label", "Kích thước");
+            const sizeMB = (f.size || 0) / 1024 / 1024;
+            tdSize.textContent =
+              sizeMB >= 1
+                ? sizeMB.toFixed(2) + " MB"
+                : ((f.size || 0) / 1024).toFixed(2) + " KB";
+            tr.appendChild(tdSize);
+
+            // mtime
+            const tdMtime = document.createElement("td");
+            tdMtime.setAttribute("data-label", "Ngày sửa");
+            tdMtime.textContent = f.mtime
+              ? new Date(f.mtime).toLocaleString()
+              : "-";
+            tr.appendChild(tdMtime);
+
+            // actions
+            const tdAct = document.createElement("td");
+            tdAct.setAttribute("data-label", "Hành động");
+            const dl = document.createElement("a");
+            dl.href = f.url;
+            dl.textContent = "Tải";
+            dl.className = "download";
+            dl.setAttribute("download", "");
+            tdAct.appendChild(dl);
+
+            // delete button
+            const sep = document.createTextNode(" \u2022 ");
+            tdAct.appendChild(sep);
+            const del = document.createElement("button");
+            del.type = "button";
+            del.textContent = "Xóa";
+            del.style.marginLeft = "6px";
+            del.addEventListener("click", async () => {
+              if (
+                !confirm(
+                  'Xóa file "' + (f.name || f.originalname || "") + '" ?'
+                )
+              )
+                return;
+              try {
+                const res = await fetch(
+                  "/files/" + encodeURIComponent(f.name),
+                  { method: "DELETE" }
+                );
+                const j2 = await res.json();
+                if (j2.ok) {
+                  loadFiles();
+                } else {
+                  alert("Xóa thất bại: " + (j2.message || res.statusText));
+                }
+              } catch (err) {
+                alert("Lỗi khi xóa: " + err.message);
+              }
+            });
+            tdAct.appendChild(del);
+
+            tr.appendChild(tdAct);
+
+            tbody.appendChild(tr);
+          });
+
+          table.appendChild(tbody);
+          area.innerHTML = "";
+          area.appendChild(table);
+        } catch (e) {
+          area.textContent = "Lỗi tải danh sách: " + (e.message || e);
+        }
+      }
+
+      function setProgress(percent) {
+        const wrap = document.getElementById("progressWrap");
+        const bar = document.getElementById("progressBar");
+        if (percent === null) {
+          wrap.style.display = "none";
+          bar.style.width = "0%";
+          return;
+        }
+        wrap.style.display = "block";
+        bar.style.width = Math.min(100, Math.max(0, percent)) + "%";
+      }
+
+      document
+        .getElementById("uploadForm")
+        .addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const input = document.getElementById("fileInput");
+          const files = Array.from(input.files || []);
+          const status = document.getElementById("uploadStatus");
+          setProgress(null);
+          if (files.length === 0) {
+            status.textContent = "Chưa chọn file.";
+            return;
+          }
+
+          status.textContent = "Chuẩn bị upload...";
+
+          const url = files.length === 1 ? "/upload" : "/upload-multiple";
+          const form = new FormData();
+          if (files.length === 1) {
+            form.append("file", files[0]);
+          } else {
+            files.forEach((f) => form.append("files", f));
+          }
+
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", url, true);
+
+          xhr.upload.onprogress = function (e) {
+            if (e.lengthComputable) {
+              const percent = (e.loaded / e.total) * 100;
+              setProgress(percent);
+              status.textContent =
+                "Đang upload... " + Math.round(percent) + "%";
+            }
+          };
+
+          xhr.onload = async function () {
+            setProgress(null);
+            if (xhr.status >= 200 && xhr.status < 300) {
+              let j;
+              try {
+                j = JSON.parse(xhr.responseText);
+              } catch (err) {
+                j = null;
+              }
+              if (j && j.ok) {
+                status.textContent = "Upload thành công.";
+                await loadFiles();
+              } else {
+                status.textContent =
+                  "Upload thất bại: " +
+                  (j && j.message ? j.message : xhr.statusText || "unknown");
+              }
+            } else {
+              status.textContent =
+                "Upload thất bại: " + xhr.status + " " + xhr.statusText;
+            }
+          };
+
+          xhr.onerror = function () {
+            setProgress(null);
+            status.textContent = "Lỗi upload (kết nối).";
+          };
+
+          xhr.send(form);
+        });
+
+      document.getElementById("clearBtn").addEventListener("click", () => {
+        const input = document.getElementById("fileInput");
+        input.value = "";
+        document.getElementById("uploadStatus").textContent = "";
+        setProgress(null);
       });
 
-
-      // init
       fetchIPs();
       loadFiles();
-      // refresh file list every 15s
       setInterval(loadFiles, 15000);
     </script>
   </body>
